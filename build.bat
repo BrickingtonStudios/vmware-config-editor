@@ -1,1 +1,1 @@
-pyinstaller --onefile --windowed --icon=logo.ico --add-data "logo.png;." main.py
+pyinstaller --onefile --windowed --icon=logo.ico --add-data "logo.png;." main.py -n VMXEditor

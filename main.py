@@ -4,8 +4,12 @@ from PyQt5.QtWidgets import (
     QHBoxLayout, QVBoxLayout, QWidget, QFileDialog, QTableWidget,
     QTableWidgetItem, QHeaderView, QMessageBox
 )
-from PyQt5.QtCore import QSize
+from PyQt5.QtGui import QIcon
+from PyQt5.QtCore import QSize, QSettings, QStandardPaths
 
+def resource_path(relative):
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, relative)
 
 class VMX:
     def __init__(self, file):
@@ -43,7 +47,9 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("VMX Editor")
+        self.setWindowIcon(QIcon(resource_path("logo.png")))
         self.setFixedSize(QSize(700, 500))
+        self.settings = QSettings("VMXEditor", "VMXEditor")
         self.vmx = None
         self.path = None
 
@@ -106,24 +112,32 @@ class MainWindow(QMainWindow):
         centralWidget.setLayout(mainLayout)
         self.setCentralWidget(centralWidget)
 
+        self.setAcceptDrops(True)
+        self.table.setAcceptDrops(False)
+        self.table.viewport().setAcceptDrops(False)
+
+    def load_vmx(self, path):
+        try:
+            self.vmx = VMX(path)
+        except Exception as e:
+            QMessageBox.critical(self, "Failiure", f"Could not read file:\n{e}")
+            return
+        self.path = path
+        self.folderInput.setText(path)
+        self.populate_table()
+        self.saveBtn.setEnabled(True)
+        self.addBtn.setEnabled(True)
+        self.removeBtn.setEnabled(True)
+        self.settings.setValue("lastDir", os.path.dirname(path))
+
     def browse(self):
-        self.path, _ = QFileDialog.getOpenFileName(self, "Open VMX File", "", "VMX Files (*.vmx)")
-        if self.path:
-            self.folderInput.setText(self.path)
-            self.vmx = VMX(self.path)
-            self.populate_table()
-            self.saveBtn.setEnabled(True)
-            self.addBtn.setEnabled(True)
-            self.removeBtn.setEnabled(True)
+        path, _ = QFileDialog.getOpenFileName(self, "Open VMX File", self.start_dir(), "VMX Files (*.vmx)")
+        if path:
+            self.load_vmx(path)
 
     def refresh(self):
         if self.path:
-            self.folderInput.setText(self.path)
-            self.vmx = VMX(self.path)
-            self.populate_table()
-            self.saveBtn.setEnabled(True)
-            self.addBtn.setEnabled(True)
-            self.removeBtn.setEnabled(True)
+            self.load_vmx(self.path)
 
     def populate_table(self):
         self.table.setRowCount(0)
@@ -159,7 +173,7 @@ class MainWindow(QMainWindow):
         QMessageBox.information(self, "Saved", f"Saved {len(self.vmx.config)} keys to file.")
     
     def open_help(self):
-        os.system("start https://gist.github.com/denji/4dc6d508550014582814ba2ed692b77f#23-vmci-interface")
+        os.system("start https://gist.github.com/denji/4dc6d508550014582814ba2ed692b77f")
 
     def filter_rows(self, text):
         for row in range(self.table.rowCount()):
@@ -171,9 +185,44 @@ class MainWindow(QMainWindow):
             ) if key_item and value_item else False
             self.table.setRowHidden(row, not match if text else False)
 
+    def dragEnterEvent(self, event):
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event):
+        urls = event.mimeData().urls()
+
+        for url in urls:
+            path = url.toLocalFile()
+
+            if path.lower().endswith(".vmx") and os.path.isfile(path):
+                self.load_vmx(path)
+                event.acceptProposedAction()
+                return
+
+        event.ignore()
+
+    def start_dir(self):
+        last = self.settings.value("lastDir", "", type=str)
+        if last and os.path.isdir(last):
+            return last
+        return QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     window = MainWindow()
     window.show()
+
+    if len(sys.argv) > 1:
+        path = sys.argv[1]
+        if os.path.isfile(path) and path.lower().endswith(".vmx"):
+            window.load_vmx(os.path.abspath(path))
+        else:
+            print("Invalid file")
+            window.close()
+            quit()
+
     app.exec()
